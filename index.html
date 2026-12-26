@@ -70,7 +70,7 @@ textarea{min-height:130px}
 const GR=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع'];
 const SECS=[['today','اليوم'],['school','المدرسة'],['sec','الثانوية العامة'],['uni','الجامعات']];
 const KEY='exams-v1';let mem=[];
-let S={tab:'today',grade:'all',past:false,ns:false};
+let S={tab:'today',grade:'all',past:false,ns:false,u:'all'};
 function load(){try{const v=localStorage.getItem(KEY);return v?JSON.parse(v):mem}catch(e){return mem}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){mem=D}}
 let D=load();if(!Array.isArray(D))D=[];
@@ -81,7 +81,7 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const fmtD=(s,o)=>new Intl.DateTimeFormat('ar-EG-u-ca-gregory',o||{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date(s+'T00:00:00'));
 const num=n=>new Intl.NumberFormat('ar-EG').format(n);
 function fmtT(t){if(!t)return'';const[h,m]=t.split(':').map(Number);return new Intl.DateTimeFormat('ar-EG',{hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(2000,0,1,h,m))}
-function label(e){if(e.sec==='school')return'الصف '+GR[e.grade-1];if(e.sec==='sec')return'الثانوية العامة'+(e.track?' - '+e.track:'');return e.uni||'جامعة'}
+function label(e){if(e.sec==='school')return'الصف '+GR[e.grade-1];if(e.sec==='sec')return'الثانوية العامة'+(e.track?' - '+e.track:'');return[e.uni,e.fac,e.lvl].filter(Boolean).join(' · ')||'جامعة'}
 function range(e){const[y,mo,d]=e.date.split('-').map(Number);if(!e.time)return[new Date(y,mo-1,d,0,0),new Date(y,mo-1,d,23,59)];const[h,m]=e.time.split(':').map(Number);const s=new Date(y,mo-1,d,h,m);return[s,new Date(s.getTime()+(e.dur||120)*60000)]}
 function status(e){const n=new Date(),[s,en]=range(e);if(n>en)return['done','انتهى'];if(n>=s)return['now','جارٍ الآن'];if(e.date===ymd(n)){return(s-n<=7200000&&e.time)?['soon','بعد قليل']:['today','اليوم']}return['far',''];}
 const sortF=(a,b)=>(a.date+(a.time||'00:00')).localeCompare(b.date+(b.time||'00:00'));
@@ -101,8 +101,9 @@ function render(){
   const name=SECS.find(x=>x[0]===S.tab)[1];$('#hd').textContent=name;$('#dt').textContent='';
   if(S.tab==='school')h+=`<div class="chips"><button class="chip" aria-pressed="${!S.ns}" data-n="0">المواد الأساسية</button><button class="chip" aria-pressed="${S.ns}" data-n="1">لا تضاف للمجموع</button></div>`;
   if(S.tab==='school')h+=`<div class="chips">${['all',...GR.map((_,i)=>i+1)].map(g=>`<button class="chip" aria-pressed="${String(S.grade)===String(g)}" data-g="${g}">${g==='all'?'كل الصفوف':g}</button>`).join('')}</div>`;
+  if(S.tab==='uni'){const us=[...new Set(D.filter(e=>e.sec==='uni').map(e=>e.uni||'جامعة'))];if(S.u!=='all'&&!us.includes(S.u))S.u='all';if(us.length>1)h+=`<div class="chips">${['all',...us].map(u=>`<button class="chip" aria-pressed="${S.u===u}" data-u="${esc(u)}">${u==='all'?'الكل':esc(u)}</button>`).join('')}</div>`}
   h+=`<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" id="pp" style="width:auto" ${S.past?'checked':''}> إظهار الامتحانات المنتهية</label>`;
-  let L=D.filter(e=>e.sec===S.tab&&(S.tab!=='school'||((!!e.nosum)===S.ns&&(S.grade==='all'||String(e.grade)===String(S.grade))))).sort(sortF);
+  let L=D.filter(e=>e.sec===S.tab&&(S.tab!=='school'||((!!e.nosum)===S.ns&&(S.grade==='all'||String(e.grade)===String(S.grade))))&&(S.tab!=='uni'||S.u==='all'||(e.uni||'جامعة')===S.u)).sort(sortF);
   if(!S.past)L=L.filter(e=>status(e)[0]!=='done');
   if(!L.length)h+=`<div class="empty">لا توجد امتحانات هنا. اضغط "إضافة امتحان" لتبدأ.</div>`;
   const G=new Map();L.forEach(e=>{const k=gk(e);if(!G.has(k))G.set(k,[]);G.get(k).push(e)});
@@ -116,6 +117,7 @@ document.addEventListener('click',ev=>{
  const w=ev.target.closest('[data-w]');if(w){S.wipe=w.dataset.w;render();return}
  if(ev.target.closest('[data-wn]')){S.wipe=null;render();return}
  const wy=ev.target.closest('[data-wy]');if(wy){const k=wy.dataset.wy;D=D.filter(e=>!(k.startsWith('school:')?(e.sec==='school'&&String(e.grade)===k.split(':')[1]):e.sec===k));S.wipe=null;save();render();return}
+ const un=ev.target.closest('[data-u]');if(un){S.u=un.dataset.u;render();return}
  const n=ev.target.closest('[data-n]');if(n){S.ns=n.dataset.n==='1';render();return}
  const g=ev.target.closest('[data-g]');if(g){S.grade=g.dataset.g;render();return}
  const c=ev.target.closest('.card');if(c){detail(c.dataset.id)}
@@ -135,11 +137,18 @@ function detail(id){
  if(e.exam){const g=D.filter(x=>gk(x)===gk(e));$('#ea').onclick=()=>form(g);$('#da').onclick=()=>{$('#ac').innerHTML=`<span>حذف الامتحان كله (${num(g.length)} ${g.length>2?'مواد':'مادة'})؟</span><button class="btn d" id="y">نعم، احذف الكل</button><button class="btn" id="n">تراجع</button>`;$('#y').onclick=()=>{const ids=new Set(g.map(x=>x.id));D=D.filter(x=>!ids.has(x.id));save();close();render()};$('#n').onclick=()=>detail(id)}}
  $('#dl').onclick=()=>{$('#ac').innerHTML=`<span>حذف هذا الامتحان نهائيًا؟</span><button class="btn d" id="y">نعم، احذف</button><button class="btn" id="n">تراجع</button>`;$('#y').onclick=()=>{D=D.filter(x=>x.id!==id);save();close();render()};$('#n').onclick=()=>detail(id)};
 }
+const UNIS=[],FACS=[],LVLS=[];
+[['حكومية','جامعة ','القاهرة،عين شمس،الإسكندرية،المنصورة،الزقازيق،طنطا،أسيوط،المنوفية،بنها،حلوان،قناة السويس،جنوب الوادي،بني سويف،الفيوم،المنيا،سوهاج،كفر الشيخ،مدينة السادات،دمياط،الأزهر،بورسعيد،دمنهور،العريش،الوادي الجديد،الأقصر،مطروح،أسوان،الغردقة،الدلتا التكنولوجية،القاهرة الجديدة التكنولوجية'],['أهلية','جامعة ','المنصورة الجديدة،الجلالة،العلمين الدولية،الملك سلمان الدولية،النيل،زويل للعلوم والتكنولوجيا،المصرية اليابانية للعلوم والتكنولوجيا'],['خاصة','','الجامعة الأمريكية بالقاهرة،الجامعة الألمانية بالقاهرة،الجامعة البريطانية في مصر،الجامعة الفرنسية في مصر،جامعة مصر للعلوم والتكنولوجيا،جامعة أكتوبر للعلوم الحديثة والآداب،جامعة 6 أكتوبر،جامعة مصر الدولية،جامعة المستقبل في مصر،جامعة النهضة،جامعة بدر،جامعة سيناء،جامعة الأهرام الكندية،الجامعة الكندية الدولية،جامعة فاروس،جامعة دلتا للعلوم والتكنولوجيا،الجامعة الحديثة للتكنولوجيا والمعلومات،الجامعة المصرية الروسية،الجامعة المصرية الصينية،جامعة حورس'],['معهد','','معهد مصر العالي للتجارة والحاسبات بالمنصورة،أكاديمية الشروق،أكاديمية السادات للعلوم الإدارية،الأكاديمية العربية للعلوم والتكنولوجيا والنقل البحري،المعهد العالي للدراسات النوعية،المعهد العالي للسياحة والفنادق،المعهد العالي للخدمة الاجتماعية']].forEach(([t,p,s])=>s.split('،').forEach(n=>UNIS.push([t,p+n])));
+'التجارة،الحقوق،الطب،طب الأسنان،الصيدلة،الطب البيطري،الهندسة،العلوم،الآداب،التربية،الزراعة،الحاسبات والمعلومات،الذكاء الاصطناعي،الإعلام،الفنون الجميلة،الفنون التطبيقية،التمريض،العلاج الطبيعي،دار العلوم،الاقتصاد والعلوم السياسية،السياحة والفنادق،التربية الرياضية،التربية النوعية،الألسن،الخدمة الاجتماعية،الآثار،الاقتصاد المنزلي،الدراسات الإسلامية والعربية'.split('،').forEach(n=>FACS.push(['كلية','كلية '+n]));
+['علوم الحاسب','نظم المعلومات','تكنولوجيا المعلومات','المحاسبة','إدارة الأعمال'].forEach(n=>FACS.push(['شعبة',n]));
+'الأولى،الثانية،الثالثة،الرابعة،الخامسة،السادسة'.split('،').forEach(n=>LVLS.push(['فرقة','الفرقة '+n]));
+'الأول،الثاني،الثالث،الرابع'.split('،').forEach(n=>LVLS.push(['مستوى','المستوى '+n]));
+function dls(){const mk=(id,base,key)=>{const names=new Set(base.map(b=>b[1])),used=[...new Set(D.map(e=>e[key]).filter(Boolean))].filter(x=>!names.has(x));return `<datalist id="${id}">`+base.map(b=>`<option value="${esc(b[1])}" label="${esc(b[0])}">`).join('')+used.map(x=>`<option value="${esc(x)}" label="أضفته">`).join('')+'</datalist>'};return mk('dlu',UNIS,'uni')+mk('dlf',FACS,'fac')+mk('dll',LVLS,'lvl')}
 function secFields(v){v=v||{};const sec=v.sec||(S.tab==='today'?'school':S.tab);
  return `<div class="row"><div><label for="fs">القسم</label><select id="fs"><option value="school">المدرسة</option><option value="sec">الثانوية العامة</option><option value="uni">الجامعات</option></select></div><div id="gw"><label for="fg">الصف</label><select id="fg">${GR.map((g,i)=>`<option value="${i+1}">${g}</option>`).join('')}</select></div></div>
  <div id="tw"><label for="ft">الشعبة (اختياري)</label><input id="ft" list="tl" placeholder="علمي علوم"><datalist id="tl"><option value="علمي علوم"><option value="علمي رياضة"><option value="أدبي"></datalist></div>
- <div id="uw"><label for="fu">الجامعة أو الكلية</label><input id="fu" placeholder="كلية التجارة"></div>`}
-function wire(v){v=v||{};const sec=v.sec||(S.tab==='today'?'school':S.tab);const fs=$('#fs');fs.value=sec;if(v.grade)$('#fg').value=v.grade;else if(S.grade!=='all')$('#fg').value=S.grade;$('#ft').value=v.track||'';$('#fu').value=v.uni||'';
+ <div id="uw"><label for="fu">الجامعة أو المعهد (اكتب للبحث، أو اكتب اسمًا جديدًا)</label><input id="fu" list="dlu" autocomplete="off" placeholder="ابحث أو اكتب"><div class="row"><div><label for="ff">الكلية أو الشعبة</label><input id="ff" list="dlf" autocomplete="off" placeholder="ابحث أو اكتب"></div><div><label for="fl">الفرقة أو المستوى</label><input id="fl" list="dll" autocomplete="off" placeholder="اختياري"></div></div>${dls()}</div>`}
+function wire(v){v=v||{};const sec=v.sec||(S.tab==='today'?'school':S.tab);const fs=$('#fs');fs.value=sec;if(v.grade)$('#fg').value=v.grade;else if(S.grade!=='all')$('#fg').value=S.grade;$('#ft').value=v.track||'';$('#fu').value=v.uni||'';$('#ff').value=v.fac||'';$('#fl').value=v.lvl||'';
  const u=()=>{$('#rw').classList.toggle('nopl',fs.value!=='uni');$('#rw').classList.toggle('nons',fs.value!=='school');$('#pnw').classList.toggle('hide',fs.value!=='school');$('#gw').classList.toggle('hide',fs.value!=='school');$('#tw').classList.toggle('hide',fs.value!=='sec');$('#uw').classList.toggle('hide',fs.value!=='uni')};fs.onchange=u;u()}
 function form(list){
  const edit=!!list,v=edit?list[0]:{};
@@ -162,7 +171,7 @@ function form(list){
  if(!edit){$('#m1').onclick=()=>{mode=1;$('#man').classList.remove('hide');$('#pas').classList.add('hide');$('#m1').setAttribute('aria-pressed',true);$('#m2').setAttribute('aria-pressed',false)};
   $('#m2').onclick=()=>{mode=2;$('#man').classList.add('hide');$('#pas').classList.remove('hide');$('#m2').setAttribute('aria-pressed',true);$('#m1').setAttribute('aria-pressed',false)};
   $('#pr').onclick=()=>{prow=parse($('#pt').value);$('#pv').innerHTML=prow.length?prow.map(r=>`<div class="pv ${(r.ok&&($('#fs').value==='uni'||r.end))?'':'bad'}"><span>${esc(r.subject||'؟')} · ${r.date?fmtD(r.date,{weekday:'long',day:'numeric',month:'long'}):'تاريخ ناقص'} ${r.time||''}${r.end?' - '+r.end:''}</span><span>${esc(r.place)}</span></div>`).join(''):'<p class="note">لا أسطر.</p>'}}
- $('#sv').onclick=()=>{const s=$('#fs').value;const b={sec:s,grade:s==='school'?+$('#fg').value:null,track:s==='sec'?$('#ft').value.trim():'',uni:s==='uni'?$('#fu').value.trim():'',exam:$('#fx').value.trim()};
+ $('#sv').onclick=()=>{const s=$('#fs').value;const b={sec:s,grade:s==='school'?+$('#fg').value:null,track:s==='sec'?$('#ft').value.trim():'',uni:s==='uni'?$('#fu').value.trim():'',fac:s==='uni'?$('#ff').value.trim():'',lvl:s==='uni'?$('#fl').value.trim():'',exam:$('#fx').value.trim()};
   let out=[];
   if(mode===2){if(!prow.length)prow=parse($('#pt').value);const nu=s!=='uni';out=prow.filter(r=>r.ok&&(!nu||r.end)).map(r=>({subject:r.subject,date:r.date,time:r.time,end:r.end,place:r.place,notes:'',nosum:$('#pn').checked}));if(!out.length){$('#er').textContent='لا توجد أسطر صالحة. تأكد أن كل سطر فيه مادة وتاريخ.';return}}
   else{const R=[...rw.querySelectorAll('.mrow')].map(el=>({id:el.dataset.id,subject:el.querySelector('.rj').value.trim(),date:el.querySelector('.rd').value,time:el.querySelector('.rh').value,end:el.querySelector('.re').value,place:el.querySelector('.rp').value.trim(),notes:el.querySelector('.rn').value.trim(),nosum:el.querySelector('.rs').checked})).filter(r=>r.subject||r.date);
@@ -172,7 +181,7 @@ function form(list){
   out.forEach(r=>D.push({...b,...r,id:r.id||uid()}));save();S.tab=b.sec;close();render()};
 }
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const gk=e=>[e.sec,e.grade||'',e.track||'',e.uni||'',e.exam||''].join('|');
+const gk=e=>[e.sec,e.grade||'',e.track||'',e.uni||'',e.fac||'',e.lvl||'',e.exam||''].join('|');
 const durOf=(a,b)=>{if(!a||!b)return null;const[h,m]=a.split(':').map(Number),[x,y]=b.split(':').map(Number);const d=x*60+y-(h*60+m);return d>0?d:null};
 const endOf=e=>{if(e.end)return e.end;const d=+e.dur;if(e.time&&d){const[h,m]=e.time.split(':').map(Number),t=h*60+m+d;return pad(Math.floor(t/60)%24)+':'+pad(t%60)}return''};
 const timeTxt=e=>e.time?'من '+fmtT(e.time)+(endOf(e)?' إلى '+fmtT(endOf(e)):''):'طوال اليوم';
